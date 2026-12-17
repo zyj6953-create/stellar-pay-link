@@ -1,0 +1,16 @@
+{
+  "name": "stellarpay-link",
+  "version": "1.0.0",
+  "description": "Invoice payment links on Stellar: create, share, pay, verify on-chain.",
+  "main": "index.js",
+  "scripts": {
+    "demo": "node demo.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "type": "module"
+}

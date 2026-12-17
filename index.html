@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StellarPay Link — Invoice Payment Links on Stellar</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stellar-sdk/13.1.0/stellar-sdk.min.js"></script>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;background:#0b1020;color:#e8ecf8}
+  h1{font-size:1.6rem} .card{background:#151b33;border:1px solid #2a3358;border-radius:12px;padding:1rem 1.2rem;margin:1rem 0}
+  label{display:block;margin:.6rem 0 .2rem;font-size:.9rem;color:#aab4d8}
+  input{width:100%;padding:.55rem;border-radius:8px;border:1px solid #2a3358;background:#0b1020;color:#fff;box-sizing:border-box}
+  button{background:#5b8cff;color:#fff;border:0;padding:.6rem 1.1rem;border-radius:8px;cursor:pointer;margin:.6rem .4rem 0 0}
+  button:disabled{opacity:.5} code,pre{word-break:break-all;white-space:pre-wrap;font-size:.85rem;color:#9fe8b1}
+  a{color:#8fb4ff}
+</style>
+</head>
+<body>
+<h1>💸 StellarPay Link</h1>
+<p>Create an invoice, share one payment link, get paid in XLM, verify on-chain. Runs on Stellar <b>testnet</b> — no real money.</p>
+
+<div class="card">
+  <h3>1. Merchant creates an invoice</h3>
+  <label>Merchant public key (G...)</label>
+  <input id="dest" placeholder="G...">
+  <button onclick="genMerchant()">Generate + fund test merchant</button>
+  <label>Amount (XLM)</label>
+  <input id="amount" type="number" value="25.5" step="0.1">
+  <label>Description</label>
+  <input id="desc" value="Seat cover sample order">
+  <button onclick="makeInvoice()">Create invoice &amp; payment link</button>
+  <pre id="invoiceOut"></pre>
+</div>
+
+<div class="card">
+  <h3>2. Customer pays</h3>
+  <button onclick="genCustomer()">Generate + fund test customer</button>
+  <button id="payBtn" onclick="pay()" disabled>Pay invoice</button>
+  <pre id="payOut"></pre>
+</div>
+
+<div class="card">
+  <h3>3. Merchant verifies on-chain</h3>
+  <button id="verifyBtn" onclick="verify()" disabled>Verify payment</button>
+  <pre id="verifyOut"></pre>
+</div>
+
+<script>
+const server = new StellarSdk.Horizon.Server("https://horizon-testnet.stellar.org");
+let merchant, customer, invoice;
+const $ = id => document.getElementById(id);
+async function fund(kp){ await fetch("https://friendbot.stellar.org/?addr="+kp.publicKey()); }
+async function genMerchant(){ merchant = StellarSdk.Keypair.random(); $("dest").value = merchant.publicKey(); await fund(merchant); $("invoiceOut").textContent = "Merchant funded with 10,000 test XLM: "+merchant.publicKey(); }
+async function genCustomer(){ customer = StellarSdk.Keypair.random(); await fund(customer); $("payOut").textContent = "Customer funded with 10,000 test XLM: "+customer.publicKey(); if(invoice) $("payBtn").disabled=false; }
+function makeInvoice(){
+  const id = "INV-" + Math.random().toString(16).slice(2,10).toUpperCase();
+  invoice = { id, destination: $("dest").value.trim(), amount: $("amount").value, memo: id, description: $("desc").value };
+  const uri = "web+stellar:pay?" + new URLSearchParams({destination:invoice.destination, amount:invoice.amount, memo:invoice.memo, memo_type:"MEMO_TEXT", msg:invoice.description});
+  $("invoiceOut").textContent = JSON.stringify(invoice,null,2) + "\n\nPayment link (SEP-0007):\n" + uri;
+  $("verifyBtn").disabled = false; if(customer) $("payBtn").disabled = false;
+}
+async function pay(){
+  $("payOut").textContent = "Submitting...";
+  const account = await server.loadAccount(customer.publicKey());
+  const tx = new StellarSdk.TransactionBuilder(account,{fee:StellarSdk.BASE_FEE,networkPassphrase:StellarSdk.Networks.TESTNET})
+    .addOperation(StellarSdk.Operation.payment({destination:invoice.destination,asset:StellarSdk.Asset.native(),amount:String(invoice.amount)}))
+    .addMemo(StellarSdk.Memo.text(invoice.memo)).setTimeout(60).build();
+  tx.sign(customer);
+  const r = await server.submitTransaction(tx);
+  $("payOut").innerHTML = "Paid! Tx hash: " + r.hash + '\n<a target="_blank" href="https://stellar.expert/explorer/testnet/tx/'+r.hash+'">View on stellar.expert</a>';
+}
+async function verify(){
+  $("verifyOut").textContent = "Checking Horizon...";
+  const page = await server.payments().forAccount(invoice.destination).order("desc").limit(50).call();
+  for(const p of page.records){
+    if(p.type!=="payment"||p.to!==invoice.destination||Number(p.amount)!==Number(invoice.amount)) continue;
+    const tx = await p.transaction();
+    if(tx.memo===invoice.memo){ $("verifyOut").textContent = "✅ PAID\nFrom: "+p.from+"\nAmount: "+p.amount+" XLM\nTx: "+tx.hash+"\nAt: "+tx.created_at; return; }
+  }
+  $("verifyOut").textContent = "❌ Not paid yet.";
+}
+</script>
+</body>
+</html>
